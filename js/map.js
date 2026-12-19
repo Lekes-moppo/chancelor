@@ -2,6 +2,8 @@
 const SVGNS = 'http://www.w3.org/2000/svg';
 const REGIME_COLOR = { D: 'var(--demo)', A: 'var(--auto)', X: 'var(--dikt)' };
 const FLAG_IMG = /Windows/.test(navigator.userAgent);
+// Die Karte wird größer gezeichnet als sichtbar (Rand je Seite), damit beim Ziehen keine leeren Flächen auftauchen
+const OVERSCAN = 0.4;
 const flagEmoji = iso => String.fromCodePoint(...[...iso].map(c => 127397 + c.charCodeAt(0)));
 
 class WorldMap {
@@ -11,6 +13,7 @@ class WorldMap {
     this.W = M.w; this.H = M.h;
     this.vb = { x: 0, y: 0, w: M.w, h: M.h };
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.classList.add('os');
     this.g = document.createElementNS(SVGNS, 'g');
     this.lg = document.createElementNS(SVGNS, 'g');
     this.lg.setAttribute('class', 'labels');
@@ -109,7 +112,8 @@ class WorldMap {
     for (const id of ids) {
       const L = this.lbls[id], inf = this.info[id] || {};
       const px = L.size * ppu, must = id === this.selId || inf.force;
-      const vis = L.x > v.x - 40 && L.x < v.x + v.w + 40 && L.y > v.y - 40 && L.y < v.y + v.h + 40;
+      const mx = v.w * OVERSCAN, my = v.h * OVERSCAN;
+      const vis = L.x > v.x - mx && L.x < v.x + v.w + mx && L.y > v.y - my && L.y < v.y + v.h + my;
       let showFlag = vis && !inf.hideFlag && !!L.fl && (px > 26 || must);
       let showName = vis && (px > 60 || (must && px > 14) || id === this.selId);
       if (!showFlag && !showName) { L.g.style.display = 'none'; continue; }
@@ -146,14 +150,16 @@ class WorldMap {
     this._pending = true;
     clearTimeout(this._ct);
     // zu weit vom gezeichneten Bild entfernt → sofort neu zeichnen, sonst kurz nach der letzten Bewegung
-    if (k < 0.5 || k > 2.5 || Math.abs(tx) > r.width * 0.45 || Math.abs(ty) > r.height * 0.45) this.commit();
+    const lim = OVERSCAN * 0.9;
+    if (k < 1 / (1 + 2 * lim) || k > 2.5 || Math.abs(tx) > r.width * lim || Math.abs(ty) > r.height * lim) this.commit();
     else this._ct = setTimeout(() => { if (!this._busy) this.commit(); }, 160);
   }
   commit() {
     clearTimeout(this._ct);
     const v = this.vb;
     this.cvb = { ...v };
-    this.svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
+    const m = OVERSCAN, f = 1 + 2 * m;
+    this.svg.setAttribute('viewBox', `${v.x - v.w * m} ${v.y - v.h * m} ${v.w * f} ${v.h * f}`);
     this.svg.style.transform = '';
     this._pending = false;
     const r = Math.max(0.5, 4 / Math.sqrt(this.W / v.w));

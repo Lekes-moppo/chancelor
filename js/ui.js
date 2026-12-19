@@ -127,8 +127,10 @@ function showPick(id) {
 // ================= Spiel =================
 let tab = 'home', draft = null, selCountry = null, sheetOpen = false, mapMode = 'regime', worldSearch = '';
 
+const realId = id => { const o = G.world[id] && G.world[id].owner; return o && o !== id && o !== G.id ? o : id; };
 function gameFill(id) {
   if (id === G.id || G.world[id].owner === G.id) return { color: 'var(--me)', me: true };
+  id = realId(id);
   const enemy = typeof atWarWith === 'function' && atWarWith(id);
   if (G.treaties[id] && G.treaties[id].vassal) return { color: 'var(--vassal)', enemy };
   if (mapMode === 'rel') return { color: relColor(G.rel[id] || 0), enemy };
@@ -137,11 +139,12 @@ function gameFill(id) {
 const ownedOrMe = id => id === G.id || G.world[id].owner === G.id;
 function gameLabel(id) {
   if (id === G.id) return { badge: '⭐', force: true, me: true };
-  if (G.world[id].owner === G.id) return { hideFlag: true };
+  if (G.world[id].owner !== id) return { hideFlag: true };
   const t = G.treaties[id] || {};
   if (atWarWith(id)) return { badge: '⚔️', force: true };
   if (t.vassal) return { badge: '👑', force: true };
   if (t.alliance) return { badge: '🛡️' };
+  if (aiWarOf(id)) return { badge: '💥' };
   return {};
 }
 // Karte so ausrichten, dass das Land neben/über dem offenen Fenster sichtbar ist
@@ -162,6 +165,7 @@ function startGame() {
       fill: gameFill,
       label: gameLabel,
       onClick: id => {
+        if (id) id = realId(id);
         if (!id) { selCountry = null; gameMap.select(null); hideMini(); return; }
         selCountry = ownedOrMe(id) ? null : id;
         gameMap.select(id);
@@ -171,6 +175,7 @@ function startGame() {
       },
       onHover: (id, ev) => {
         if (!id) return hideTip();
+        id = realId(id);
         const r = G.rel[id];
         showTip(`<b>${esc(COUNTRIES[id].name)}</b>${id === G.id ? 'Dein Land' : ownedOrMe(id) ? 'Teil deines Reiches' : `${REGIMES[G.world[id].regime].name} · Beziehung ${nf(r)} (${relLabel(r, id)})${isVassal(id) ? ' · 👑 Vasall' : ''}${atWarWith(id) ? ' · ⚔️ Krieg' : ''}`}`, ev);
       }
@@ -262,7 +267,7 @@ function showMini(id) {
     const war = atWarWith(id);
     h = `<div class="mini-top">${flag(id, 34)}<div><h3>${esc(c.name)}</h3><div class="sub"><span class="badge ${w.regime}">${REGIME_STYLE[w.regime][0]} ${REGIMES[w.regime].name}</span>Rang ${w.rank}${isNeighbor(id) ? ' · 🏠 Nachbar' : ''}</div></div>${relPill(id)}<button class="icon-btn" id="miniClose">✕</button></div>
       <div class="relbar" style="margin-top:10px"><i style="left:${(r + 100) / 2}%"></i></div>
-      <div class="mini-stats"><span>${relLabel(r, id)}</span>${treatyIcons(id) ? `<span>${treatyIcons(id)}</span>` : ''}${isVassal(id) ? '<span>👑 Vasall</span>' : ''}<span>💰 ${fmtMoney(w.gdp)}</span><span>💪 ${ratio >= 1 ? nf(ratio, 1) + '×' : '1/' + nf(1 / ratio, 1)}${w.nuclear ? ' ☢️' : ''}</span></div>
+      <div class="mini-stats"><span>${relLabel(r, id)}</span>${treatyIcons(id) ? `<span>${treatyIcons(id)}</span>` : ''}${isVassal(id) ? '<span>👑 Vasall</span>' : ''}${aiWarOf(id) ? `<span>💥 Krieg mit ${esc(COUNTRIES[aiWarOf(id).a === id ? aiWarOf(id).b : aiWarOf(id).a].name)}</span>` : ''}<span>💰 ${fmtMoney(w.gdp)}</span><span>💪 ${ratio >= 1 ? nf(ratio, 1) + '×' : '1/' + nf(1 / ratio, 1)}${w.nuclear ? ' ☢️' : ''}</span></div>
       <div class="mini-btns">${war ? '<button class="btn3d red" data-mgo="military">⚔️ Zur Front</button>' : ''}<button class="btn3d ${war ? 'ghost' : 'gold'}" data-mgo="world">🤝 Diplomatie</button></div>`;
   }
   box.innerHTML = h;
@@ -466,8 +471,9 @@ function tabBudget() {
     h += sliderHTML(c.k, c.name, c.desc, 0, max, 0.1, draft[c.k]);
   }
   const f = finances();
-  h += `<div class="small muted" style="padding:4px 4px 0">🏢 Verwaltung fest ${nf(ADMIN, 1)} % (${fmtMoney(f.admin)}) · 💳 Zinsen ${fmtMoney(f.interest)}</div>`;
+  h += `<div class="small muted" style="padding:4px 4px 0">🏢 Verwaltung fest ${nf(ADMIN, 1)} % (${fmtMoney(f.admin)}) · 💳 Zinsen ${fmtMoney(f.interest)}${f.polSpend ? ` · 🏗️ Projekte & Basen ${fmtMoney(f.polSpend)}` : ''}${f.polRev ? ` · 💰 Sonstige Einnahmen ${fmtMoney(f.polRev)}` : ''}</div>`;
   h += `<div class="sticky-actions"><button class="btn3d gold" id="applyBudget">✅ Beschließen</button><button class="btn3d ghost" id="resetBudget">↩️</button></div>`;
+  h += projectsHTML();
   return h;
 }
 function setFill(inp) { const p = (inp.value - inp.min) / (inp.max - inp.min) * 100; inp.style.setProperty('--p', p + '%'); }
@@ -517,10 +523,10 @@ function tabMilitary() {
   let h = G.war ? warPanelHTML() : '';
   h += `<div class="tiles" style="margin-top:0">
     <div class="tile"><div class="ic">💪</div><b>${nf(G.strength)}</b><span>Stärke · Platz ${myRank}</span></div>
-    <div class="tile"><div class="ic">${c.nuclear ? '☢️' : '🚫'}</div><b>${c.nuclear ? 'Atommacht' : 'Keine'}</b><span>Atomwaffen</span></div>
+    <div class="tile"><div class="ic">${G.world[G.id].nuclear ? '☢️' : '🚫'}</div><b>${G.world[G.id].nuclear ? 'Atommacht' : (G.projects || []).some(p => p.k === 'atom') ? 'In Arbeit' : 'Keine'}</b><span>Atomwaffen</span></div>
     <div class="tile"><div class="ic">🎯</div><b class="lvl-${lvl(G.ind.bereitschaft)}">${nf(G.ind.bereitschaft)}</b><span>Bereitschaft</span></div>
   </div>`;
-  if (c.nuclear) h += `<div class="alert info"><span class="ai">☢️</span><div>Deine Atomwaffen dienen nur der Abschreckung: Kaum jemand wird es wagen, dich direkt anzugreifen.</div></div>`;
+  if (G.world[G.id].nuclear) h += `<div class="alert info"><span class="ai">☢️</span><div>Deine Atomwaffen dienen nur der Abschreckung: Kaum jemand wird es wagen, dich direkt anzugreifen.</div></div>`;
   h += `<div class="sec">⚙️ Streitkräfte planen</div>`;
   h += sliderHTML('mil', 'Militärbudget', 'Sold, Ausrüstung, Ausbildung', 0, 30, 0.1, draft.mil);
   h += `<div class="slider" style="--c:#22a37e"><div class="st"><div class="si">🪖</div><div class="sn"><b>Truppenstärke</b><small>Soldaten unter Waffen</small></div><div class="sv" id="v_sold"></div></div>
@@ -528,6 +534,7 @@ function tabMilitary() {
     <div class="sf"><span id="h_sold"></span><span id="i_sold" class="muted"></span></div></div>`;
   h += `<div class="small muted" style="padding:0 4px">💡 Soldaten kosten Sold – der Rest geht in Ausrüstung. Viele Soldaten ohne Ausrüstung = schlechte Bereitschaft, und sie fehlen der Wirtschaft.</div>`;
   h += `<div class="sticky-actions"><button class="btn3d gold" id="applyBudget">✅ Beschließen</button><button class="btn3d ghost" id="resetBudget">↩️</button></div>`;
+  h += militaryExtraHTML();
   const nb = [...myNeighborSet()];
   const list = [...new Set([G.id, ...nb, ...allies().slice(0, 6), ...ranks.slice(0, 5).map(w => w.id)])].map(id => G.world[id]).sort((a, b) => b.strength - a.strength);
   h += `<div class="sec">⚔️ Kräftevergleich</div>`;
@@ -574,16 +581,20 @@ function diploCardHTML(id) {
   if (G.sanctionsOnMe[id]) chips.push('<span class="badge" style="background:#c23a4f">⚠️ Sanktioniert dich</span>');
   if (t.vassal) chips.push('<span class="badge" style="background:#c9a227">👑 Dein Vasall</span>');
   if (atWarWith(id)) chips.push('<span class="badge" style="background:#c23a4f">⚔️ Im Krieg</span>');
+  const aw = aiWarOf(id); if (aw) chips.push(`<span class="badge" style="background:#8a2a44">💥 Krieg mit ${esc(COUNTRIES[aw.a === id ? aw.b : aw.a].name)}</span>`);
+  if (t.base) chips.push('<span class="badge" style="background:#22a37e">🪖 Deine Basis</span>');
+  if (t.puppet) chips.push('<span class="badge" style="background:#8a63e8">🎭 Marionette</span>');
+  else if (t.proGov > G.turn) chips.push('<span class="badge" style="background:#8a63e8">🗳️ Freundliche Regierung</span>');
   if (isNeighbor(id)) chips.push('<span class="badge soft">🏠 Nachbar</span>');
   if (c.nato) chips.push('<span class="badge soft">NATO</span>');
   if (c.eu) chips.push('<span class="badge soft">EU</span>');
   let acts = '';
-  const ORDER = ['union', 'visit', 'aid', 'trade', 'alliance', 'vassal', 'ultimatum', 'sanction', 'war'];
+  const ORDER = ['union', 'visit', 'aid', 'trade', 'customs', 'currency', 'alliance', 'base', 'vassal', 'ultimatum', 'sanction', 'war'];
   for (const a of [...DIPLO_ACTIONS].sort((x, y) => ORDER.indexOf(x.k) - ORDER.indexOf(y.k))) {
     if (a.show && !a.show(id)) continue;
     const why = diploBlock(id, a);
     const name = typeof a.name === 'function' ? a.name(id) : a.name;
-    const col = { sanction: t.sanction ? 'teal' : 'red', visit: 'gold', aid: 'pink', trade: '', alliance: 'teal', vassal: 'gold', union: 'pink', ultimatum: '', war: 'red' }[a.k];
+    const col = { sanction: t.sanction ? 'teal' : 'red', visit: 'gold', aid: 'pink', trade: '', customs: '', currency: '', base: 'teal', alliance: 'teal', vassal: 'gold', union: 'pink', ultimatum: '', war: 'red' }[a.k];
     acts += `<button class="btn3d ${col} act" data-act="${a.k}" ${why ? 'disabled' : ''}><span class="ah"><span>${a.icon}</span>${name}</span><small>${why ? '🔒 ' + esc(why) : esc(a.hint(id))}</small></button>`;
   }
   return `<div class="dip-card">
@@ -597,8 +608,21 @@ function diploCardHTML(id) {
       <div class="tile"><div class="ic">💪</div><b>${ratio >= 1 ? nf(ratio, 1) + '×' : '1/' + nf(1 / ratio, 1)}</b><span>Militär vs. dich${w.nuclear ? ' ☢️' : ''}</span></div>
     </div>
     <div class="alert info" style="margin-bottom:0"><span class="ai">${intr >= 1.5 ? '😍' : intr >= 0.9 ? '🙂' : '😐'}</span><div>${intr >= 1.5 ? `Du bist für ${esc(c.name)} sehr wichtig (${nf(pr < 1 ? 1 / pr : pr, 0)}× mächtiger) – Gesten wirken stark.` : intr >= 0.9 ? 'Ihr begegnet euch etwa auf Augenhöhe.' : `${esc(c.name)} ist viel mächtiger als du – du musst dich mehr anstrengen.`}</div></div>
+    ${integLadderHTML(id)}
+    ${readinessHTML(id)}
     <div class="act-grid">${acts}</div>
+    ${intelHTML(id)}
   </div>`;
+}
+function readinessHTML(id) {
+  const t = G.treaties[id] || {};
+  if (t.vassal || atWarWith(id) || G.world[id].nuclear) return '';
+  if (G.world[G.id].power < G.world[id].power * 2) return '';
+  const r = vassalReadiness(id), p = clamp(r.score, 0, 100);
+  return `<div class="ready-box"><div class="it"><span>👑 Bereitschaft zur Schutzherrschaft</span><b class="${r.score >= 100 ? 'lvl-good' : ''}">${r.score}/100</b></div>
+    <div class="bar"><i style="width:${p}%;--c:${r.score >= 100 ? 'var(--good)' : 'var(--gold)'}"></i></div>
+    <div class="why">${r.parts.sort((a, b) => b[1] - a[1]).map(([l, v]) => `<span class="pill ${v > 0 ? 'up' : 'down'}">${esc(l)} ${signed(v, 0)}</span>`).join('')}</div>
+    ${r.score < 100 ? `<div class="small muted" style="margin-top:6px">Tipp: Bündnis lange pflegen, Handel treiben, Beziehung hochhalten. Kleine, arme oder bedrohte Länder suchen eher Schutz.</div>` : ''}</div>`;
 }
 function tabWorld() {
   const list = powerIndex(G.world), me = G.world[G.id], top = list[0];
@@ -693,6 +717,7 @@ function tabGov() {
       ${a.reqText ? `<div class="small ${ok ? 'lvl-good' : 'lvl-bad'}" style="margin-bottom:10px">${ok ? '✅' : '🔒'} Voraussetzung: ${a.reqText}</div>` : ''}
       <button class="btn3d ${good ? 'teal' : 'red'} block" data-ract="${REGIME_ACTIONS.indexOf(a)}" ${ok && !cd ? '' : 'disabled'}>${cd ? `⏳ Noch ${G.regimeCooldown} Quartale Pause` : `→ ${REGIMES[a.to].name}`}</button></div>`;
   }
+  h += lawsHTML();
   h += `<div class="sec">⚙️ Spiel</div><button class="install-card install-btn" data-install><img src="icons/icon-192.png" alt=""><span><b>📲 Als App herunterladen</b><small>Vollbild · eigenes Icon · offline spielbar</small></span><i>›</i></button>`;
   h += `<button class="btn3d ghost block" id="quitGame" style="margin-top:18px">🚪 Zurück zum Startbildschirm</button>`;
   return h;
@@ -726,11 +751,11 @@ function showWarPreview(id) {
   const good = p.ratio >= 1.5, bad = p.ratio < 0.9;
   let h = `<div class="art bad"><span class="fl">${flag(id, 28)}</span><div class="emo">⚔️</div><h2>Krieg gegen ${esc(n)}?</h2></div>`;
   h += `<div style="text-align:center;margin:6px 0 10px"><span class="num-font" style="font-size:34px" class="${good ? 'lvl-good' : bad ? 'lvl-bad' : 'lvl-warn'}">${nf(p.ratio, 1)} : 1</span><div class="muted small">Kräfteverhältnis ${good ? '– du bist klar überlegen' : bad ? '– du bist unterlegen!' : '– ein Kampf auf Augenhöhe'}</div></div>`;
-  if (p.far) h += `<div class="alert"><span class="ai">🌊</span><div>${esc(n)} ist kein Nachbar – deine Armee kämpft weit weg nur mit 60 % ihrer Stärke.</div></div>`;
+  if (p.far) h += `<div class="alert"><span class="ai">🌊</span><div>${esc(n)} ist kein Nachbar – deine Armee kämpft weit weg nur mit ${Math.round((p.ff || 0.6) * 100)} % ihrer Stärke.${(p.ff || 0.6) < 0.9 ? ' Mehr Marine oder eine Militärbasis in der Region helfen.' : ''}</div></div>`;
   if (p.nukes.length) h += `<div class="alert bad"><span class="ai">☢️</span><div>Atommächte stehen auf der Gegenseite: ${p.nukes.map(x => esc(COUNTRIES[x].name)).join(', ')}. Sie werden mit voller Härte helfen.</div></div>`;
   const brk = p.def.filter(d => G.treaties[d] && G.treaties[d].alliance);
   if (brk.length) h += `<div class="alert bad"><span class="ai">💔</span><div>Diese Verbündeten wechseln die Seite: ${brk.map(x => esc(COUNTRIES[x].name)).join(', ')}</div></div>`;
-  h += `<div class="sides"><div><div class="side-h">Deine Seite</div><div class="side-row">${flag(G.id, 16)} <span>${esc(COUNTRIES[G.id].name)}</span><b>💪 ${nf(G.strength * (p.far ? 0.6 : 1))}</b></div>${sideList(p.help, 0.5)}</div>
+  h += `<div class="sides"><div><div class="side-h">Deine Seite</div><div class="side-row">${flag(G.id, 16)} <span>${esc(COUNTRIES[G.id].name)}</span><b>💪 ${nf(G.strength * (p.far ? (p.ff || 0.6) : 1))}</b></div>${sideList(p.help, 0.5)}</div>
     <div><div class="side-h">Gegner</div><div class="side-row">${flag(id, 16)} <span>${esc(n)}</span><b>💪 ${nf(G.world[id].strength)}</b></div>${sideList(p.def.slice(0, 12), 0.5)}${p.def.length > 12 ? `<div class="small muted">… und ${p.def.length - 12} weitere</div>` : ''}</div></div>`;
   h += `<div class="alert"><span class="ai">🌐</span><div>Folgen: Ansehen −${G.world[id].regime === 'D' ? 25 : 18}, Demokratien weltweit verärgert, Handel mit den Gegnern endet. ${G.regime === 'D' ? 'In einer Demokratie wird ein Angriffskrieg schnell unpopulär.' : ''}</div></div>`;
   h += `<div class="opts"><button class="btn3d red block" id="warGo">⚔️ Krieg erklären</button><button class="btn3d ghost block" id="warNo">Lieber nicht</button></div>`;

@@ -1,10 +1,10 @@
 // Service Worker: macht Staatschef installierbar und offline spielbar.
 // Bei jeder Änderung am Spiel VERSION erhöhen, damit Geräte die neuen Dateien laden.
-const VERSION = 'staatschef-v1';
+const VERSION = 'staatschef-v2';
 const CORE = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './js/mapdata.js', './js/countries.js', './js/sim.js', './js/diplo.js', './js/events.js',
-  './js/war.js', './js/content.js', './js/map.js', './js/ui.js',
+  './js/war.js', './js/content.js', './js/policy.js', './js/map.js', './js/ui-extra.js', './js/ui.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/icon.svg'
 ];
 

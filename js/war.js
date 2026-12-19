@@ -24,6 +24,32 @@ function aiRel(a, b) {
   return r;
 }
 
+// ---- Bereitschaft, sich freiwillig unter deinen Schutz zu stellen (0–100+) ----
+function vassalReadiness(id) {
+  const w = G.world[id], c = COUNTRIES[id], t = G.treaties[id] || {}, parts = [];
+  const add = (label, v) => { if (Math.round(v) !== 0) parts.push([label, Math.round(v)]); };
+  const pr = G.world[G.id].power / Math.max(w.power, 0.001);
+  add('Machtgefälle', clamp(30 * Math.log2(pr / 2), 0, 35));
+  add('Beziehung', clamp(G.rel[id] - 60, 0, 40));
+  const q = t.alliance ? G.turn - (t.allianceSince || 0) : 0;
+  add(`Vertrauen (${q} Q. Bündnis)`, clamp(q * 1.5, 0, 45));
+  if (t.trade) add('Handel', 10);
+  // Bedrohung: ein feindlicher, viel stärkerer Nachbar treibt das Land in deine Arme
+  const nb = (window.MAPDATA.c[id] || { n: [] }).n.filter(n => G.world[n] && n !== G.id && G.world[n].owner === n && !isVassal(n));
+  const threat = nb.some(n => G.world[n].power > w.power * 3 && aiRel(id, n) < -20);
+  if (threat) add('Bedrohung durch Nachbarn', 25);
+  const dev = devLevel(w.gdp, w.pop);
+  if (dev < 0.4) add('Armut – braucht Hilfe', 10);
+  add('Größe', w.pop < 1 ? 15 : w.pop < 5 ? 5 : w.pop < 20 ? -15 : w.pop < 40 ? -30 : -45);
+  add({ D: 'Demokratie – Volk will Souveränität', A: 'Machthaber will unabhängig bleiben', X: 'Diktator will allein herrschen' }[w.regime], { D: -20, A: -10, X: -15 }[w.regime]);
+  if (dev > 0.75) add('Wohlstand – braucht niemanden', -10);
+  if (c.nato || c.eu) add('Schon durch NATO/EU geschützt', -10);
+  if (G.ansehen < 40) add('Dein schlechter Ruf', -10);
+  if (typeof integReadiness === 'function') for (const [l, v] of integReadiness(id)) add(l, v);
+  const score = Math.round(parts.reduce((s, p) => s + p[1], 0));
+  return { score, parts };
+}
+
 // ---- Koalitionen ----
 function warPreview(target, iAmAttacker = true) {
   const myV = vassals(), myA = allies();
@@ -39,13 +65,14 @@ function warPreview(target, iAmAttacker = true) {
     if (iAmAttacker ? aiRel(a, target) < 20 && (aiRel(a, target) < 0 || G.rel[a] >= 85) : (G.rel[a] >= 40 && aiRel(a, target) < 40)) help.push(a);
   }
   const far = !myNeighborSet().has(target);
-  const our = G.strength * (far && iAmAttacker ? 0.6 : 1) + help.reduce((s, id) => s + G.world[id].strength * (myV.includes(id) ? 0.7 : 0.5), 0);
+  const ff = far && iAmAttacker ? (typeof farFactor === 'function' ? farFactor(target) : 0.6) : 1;
+  const our = G.strength * ff * (!iAmAttacker && G.done && G.done.festung ? 1.25 : 1) + help.reduce((s, id) => s + G.world[id].strength * (myV.includes(id) ? 0.7 : 0.5), 0);
   const their = G.world[target].strength + def.reduce((s, id) => s + G.world[id].strength * 0.5, 0);
-  return { def, help, our, their, far, ratio: our / Math.max(their, 0.01), nukes: def.filter(id => G.world[id].nuclear) };
+  return { def, help, our, their, far, ff, ratio: our / Math.max(their, 0.01), nukes: def.filter(id => G.world[id].nuclear) };
 }
 function warStrength() {
   const W = G.war, myV = vassals();
-  const our = G.strength * (W.far && W.attacker ? 0.6 : 1) + W.ours.filter(id => G.world[id] && G.world[id].owner === id).reduce((s, id) => s + G.world[id].strength * (myV.includes(id) ? 0.7 : 0.5), 0);
+  const our = G.strength * (W.far && W.attacker ? (typeof farFactor === 'function' ? farFactor(W.enemy) : 0.6) : 1) * (!W.attacker && G.done && G.done.festung ? 1.25 : 1) + W.ours.filter(id => G.world[id] && G.world[id].owner === id).reduce((s, id) => s + G.world[id].strength * (myV.includes(id) ? 0.7 : 0.5), 0);
   const their = G.world[W.enemy].strength + W.theirs.filter(id => G.world[id].owner === id).reduce((s, id) => s + G.world[id].strength * 0.5, 0);
   return { our, their, ratio: our / Math.max(their, 0.01) };
 }
@@ -64,6 +91,7 @@ function annex(id, mode) {
   G.exp = expOf(devLevel(G.gdp, G.pop));
   G.strength = strengthOf(G.E, G.soldiers, G.ind.bereitschaft);
   w.owner = G.id;
+  for (const x of Object.values(G.world)) if (x.owner === id && x.id !== id) { x.owner = G.id; G.annexed.push({ id: x.id, mode, turn: G.turn }); }
   delete G.rel[id]; delete G.treaties[id]; delete G.sanctionsOnMe[id];
   (G.annexed = G.annexed || []).push({ id, mode, turn: G.turn });
   if (war) {
@@ -75,6 +103,8 @@ function annex(id, mode) {
   } else {
     addMod('volk', 5, 6, `Vereinigung mit ${c.name}`);
     addMod('elite', 3, 6, 'Größerer Binnenmarkt');
+    // andere Mächte beobachten das Wachstum deines Reiches mit Sorge
+    if (w.pop > 3) for (const o of Object.keys(G.rel)) if (G.world[o].rank <= 12 && !(G.treaties[o] || {}).alliance) changeRel(o, -Math.min(10, 2 + w.pop / 5));
   }
   syncMe(); powerIndex(G.world);
   addLog(war ? `${c.name} wird erobert und eingegliedert.` : `${c.name} vereinigt sich friedlich mit ${COUNTRIES[G.id].name}!`, war ? 'warn' : 'good');
@@ -260,9 +290,13 @@ DIPLO_ACTIONS.push(
       const t = G.treaties[id] || {};
       if (!t.alliance) return 'Braucht zuerst ein Bündnis';
       const pr = G.world[G.id].power / Math.max(G.world[id].power, 0.001);
-      if (pr < 4) return `Du musst 4× mächtiger sein (jetzt ${nf2(pr)}×)`;
-      const need = G.world[id].regime === 'D' ? 80 : 70;
-      if (G.rel[id] < need) return `Braucht Beziehung ≥ ${need}`;
+      if (pr < 3) return `Du musst 3× mächtiger sein (jetzt ${nf2(pr)}×)`;
+      if (G.world[id].nuclear) return 'Atommacht – unterwirft sich niemandem';
+      if (G.rel[id] < 70) return 'Braucht Beziehung ≥ 70';
+      const aq = G.turn - ((G.treaties[id] || {}).allianceSince || 0);
+      if (aq < 12) return `Erst nach 3 Jahren Bündnis (noch ${12 - aq} Q.)`;
+      const r = vassalReadiness(id);
+      if (r.score < 100) return `Bereitschaft erst ${r.score}/100 – siehe oben`;
       return null;
     },
     hint: id => isVassal(id) ? 'Beziehung +5 · kein Tribut mehr' : `Zahlt dir ${fmtMoneyShort(G.world[id].gdp * 0.01)}/Jahr Tribut · kämpft für dich`,

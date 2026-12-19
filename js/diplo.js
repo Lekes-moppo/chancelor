@@ -49,6 +49,7 @@ function relBaseline(id) {
   if (t.vassal) b += 15;
   if (t.sanction) b -= 30;
   if (G.sanctionsOnMe[id]) b -= 10;
+  if ((typeof policyInit === 'function' && G.laws)) b += policyRelBonus(id);
   let worst = 0;
   for (const a of allies()) { if (a !== id) worst = Math.min(worst, pairRaw(a, id)); }
   b += worst * 0.3;
@@ -92,7 +93,7 @@ function initDiplomacy() {
 // ---- Wirkungen ----
 const shareOf = id => G.world[id].gdp / (G.world[id].gdp + G.gdp);
 function tradeGrowthRaw() {
-  const s = tradePartners().reduce((a, id) => a + 1.2 * shareOf(id), 0);
+  const s = tradePartners().reduce((a, id) => a + 1.2 * shareOf(id) * (typeof integMult === 'function' ? integMult(id) : 1), 0);
   return 2.5 * (1 - Math.exp(-s / 4));
 }
 function tradeGrowth() { return tradeGrowthRaw() - (G.tradeBase || 0); }
@@ -151,8 +152,8 @@ const DIPLO_ACTIONS = [
     hint: id => G.treaties[id] && G.treaties[id].trade ? 'Beziehung −10 · weniger Wachstum' : `Wachstum +${nfShort(tradeGain(id), 2)} % · Elite freut sich`,
     run(id) {
       const t = treaty(id);
-      if (t.trade) { t.trade = false; changeRel(id, -10); return `Das Handelsabkommen mit ${COUNTRIES[id].name} ist gekündigt.`; }
-      t.trade = true; changeRel(id, 5);
+      if (t.trade) { t.trade = false; t.integ = 0; t.base = t.base && t.alliance; changeRel(id, -10); return `Das Handelsabkommen mit ${COUNTRIES[id].name} ist gekündigt.`; }
+      t.trade = true; t.tradeSince = G.turn; t.integ = Math.max(t.integ || 0, 1); changeRel(id, 5);
       return `Handelsabkommen mit ${COUNTRIES[id].name} unterzeichnet! Die Wirtschaft profitiert.`;
     }
   },
@@ -171,7 +172,7 @@ const DIPLO_ACTIONS = [
     run(id) {
       const t = treaty(id);
       if (t.alliance) { t.alliance = false; changeRel(id, -25); return `Das Bündnis mit ${COUNTRIES[id].name} ist aufgelöst.`; }
-      t.alliance = true; changeRel(id, 5);
+      t.alliance = true; t.allianceSince = G.turn; changeRel(id, 5);
       return `${COUNTRIES[id].name} und ${COUNTRIES[G.id].name} sind jetzt Verbündete!`;
     }
   },
@@ -336,7 +337,7 @@ function buildDiploEvent(e) {
       title: 'Bitte um Schutz', icon: '🛡️', kind: 'good', cid: id,
       text: `${n} fühlt sich bedroht und bittet ${COUNTRIES[G.id].name} um ein Schutzbündnis.`,
       options: [
-        { label: 'Bündnis schließen', hint: 'Beziehung +10 · Feinde des Partners verärgert', fn: () => { treaty(id).alliance = true; changeRel(id, 10); addLog(`Schutzbündnis mit ${n}.`, 'good'); return `${n} steht jetzt unter deinem Schutz.`; } },
+        { label: 'Bündnis schließen', hint: 'Beziehung +10 · Feinde des Partners verärgert', fn: () => { const tt = treaty(id); tt.alliance = true; tt.allianceSince = G.turn; changeRel(id, 10); addLog(`Schutzbündnis mit ${n}.`, 'good'); return `${n} steht jetzt unter deinem Schutz.`; } },
         { label: 'Ablehnen', hint: 'Beziehung −5', fn: () => { changeRel(id, -5); return ''; } },
       ]
     };

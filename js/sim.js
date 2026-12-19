@@ -129,6 +129,7 @@ function newGame(id, leader) {
   powerIndex(G.world);
   G.bestRank = me.rank;
   initDiplomacy();
+  if (typeof policyInit === 'function') policyInit();
   pushHistory();
   addLog(`${leader} übernimmt als ${titleFor(G.regime, c)} die Führung von ${c.name}.`, 'info');
   return G;
@@ -140,12 +141,14 @@ function finances(b = G.budget) {
   const rate = clamp(1 + Math.max(0, debtRatio - 60) * 0.02 + (55 - G.ansehen) * 0.02, 0.5, 9);
   const interest = G.debt * rate / 100;
   const trib = G.treaties ? tribute() : 0;
-  const revenue = G.gdp * b.tax / 100 + trib;
+  const pol = (typeof policyInit === 'function' && G.laws);
+  const polRev = pol ? policyRevenue() : 0, polSpend = pol ? policySpend() : 0;
+  const revenue = G.gdp * b.tax / 100 + trib + polRev;
   const cats = CATS.reduce((s, x) => s + b[x.k], 0);
-  const spend = G.gdp * (cats + ADMIN) / 100 + interest;
+  const spend = G.gdp * (cats + ADMIN) / 100 + interest + polSpend;
   const pers = G.soldiers * soldierPay(G.gdp, G.pop);
   const milBn = G.gdp * b.mil / 100;
-  return { revenue, trib, spend, interest, rate, balance: revenue - spend, debtRatio, pers, milBn, equip: Math.max(0, milBn - pers), admin: G.gdp * ADMIN / 100 };
+  return { revenue, trib, polRev, polSpend, spend, interest, rate, balance: revenue - spend, debtRatio, pers, milBn, equip: Math.max(0, milBn - pers), admin: G.gdp * ADMIN / 100 };
 }
 function ratioOf(k, b = G.budget) {
   const cat = CATS.find(x => x.k === k);
@@ -170,6 +173,7 @@ function indicatorTargets(b = G.budget) {
     const norm = 0.008 * (G.gdp / G.pop);
     t.bereitschaft = clamp(50 + 30 * log2(Math.max(perSoldier, 0.0005) / norm), 0, 100);
   }
+  if ((typeof policyInit === 'function' && G.laws)) for (const i of IND) t[i.k] = clamp(t[i.k] + policyIndBonus(i.k), 0, 100);
   return t;
 }
 
@@ -219,6 +223,7 @@ function groupTargets() {
   add('militaer', 'Einsatzbereitschaft', 0.2 * (I.bereitschaft - 50));
   add('militaer', 'Polizei & Geheimdienst', (G.regime === 'D' ? 0.05 : 0.15) * (I.sicherheit - 50));
 
+  if ((typeof policyInit === 'function' && G.laws)) for (const [g, l, v] of policyGroupParts()) add(g, l, v);
   for (const k of ['volk', 'elite', 'militaer']) {
     for (const m of G.mods.filter(m => m.t === k)) add(k, m.label, m.v * (m.q / m.total));
   }
@@ -261,6 +266,7 @@ function growthParts() {
     if (sanctionOwnCost() > 0) add('Eigene Sanktionen', -sanctionOwnCost());
   }
   if (G.war) add('Krieg', -1.5 - Math.max(0, -G.war.front) / 30);
+  if ((typeof policyInit === 'function' && G.laws)) for (const [l, v] of policyGrowthParts()) add(l, v);
   const m = modSum('growth');
   if (m) add('Ereignisse', m);
   return parts;
@@ -302,10 +308,10 @@ function endQuarter() {
 
   // 4. Militär
   G.E = G.E * 0.985 + f.equip / 4;
-  G.strength = strengthOf(G.E, G.soldiers, G.ind.bereitschaft);
+  G.strength = strengthOf(G.E, G.soldiers, G.ind.bereitschaft) * ((typeof policyInit === 'function' && G.laws) ? policyStrength() : 1);
 
   // 5. Ansehen & Groll
-  G.ansehen += (REGIMES[G.regime].ansehen + dev * 8 - G.ansehen) * 0.04;
+  G.ansehen += (REGIMES[G.regime].ansehen + dev * 8 + ((typeof policyInit === 'function' && G.laws) ? policyAnsehen() : 0) - G.ansehen) * 0.04;
   G.groll = clamp(G.groll - 1.5, 0, 100);
   G.ansehen = clamp(G.ansehen, 0, 100);
   if (G.fearQ > 0) G.fearQ--;
@@ -332,6 +338,7 @@ function endQuarter() {
   const ranking = powerIndex(G.world);
   diploQuarter(report);
   if (typeof worldNewsQuarter === 'function') worldNewsQuarter(report);
+  if (typeof policyQuarter === 'function') policyQuarter(report);
 
   // 9. Datum
   G.turn++;
@@ -414,7 +421,7 @@ function checkProtests() {
   else if (G.regime === 'A') ch = (38 - v) * 0.025;
   else ch = (32 - v) * 0.02 * (1.2 - G.ind.sicherheit / 150);
   if (G.fearQ > 0) ch *= 0.3;
-  ch += modSum('protest');
+  ch += modSum('protest') + ((typeof policyInit === 'function' && G.laws) ? lawFx('protest') : 0);
   if (G.war) ch += G.war.weariness * (G.regime === 'D' ? 0.004 : 0.002);
   if (ch > 0 && Math.random() < ch) G.queue.push({ special: 'protest' });
 }
@@ -504,6 +511,7 @@ function loadGame() {
     if (!G.rel) { powerIndex(G.world); initDiplomacy(); }
     if (!G.annexed) G.annexed = [];
     if (G.war === undefined) G.war = null;
+    if (typeof policyInit === 'function') policyInit();
     return G;
   } catch (e) { return null; }
 }
