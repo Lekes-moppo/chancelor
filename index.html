@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#1d1748">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Staatschef – Regiere die Welt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Staatschef">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Wähle ein Land, führe es und mach es zur Weltmacht – Politik-Strategiespiel im Browser.">
+</head>
+<body>
+
+<!-- ===== Startbildschirm ===== -->
+<section id="start" class="screen">
+  <header class="start-top">
+    <div class="logo"><span class="logo-icon">👑</span><span class="logo-text">Staatschef</span></div>
+    <p>Wähle ein Land. Führe es. Mach es zur <b>Weltmacht</b>!</p>
+  </header>
+  <div class="start-main">
+    <div class="map-card">
+      <svg id="startMap" class="map"></svg>
+      <div class="map-legend" id="startLegend"></div>
+    </div>
+    <aside class="start-side">
+      <div class="search-box"><span>🔍</span><input id="search" type="search" placeholder="Land suchen …" autocomplete="off"></div>
+      <div id="searchResults" class="search-results"></div>
+      <div class="quick-title">Beliebte Länder</div>
+      <div id="quickPicks" class="chips"></div>
+      <button id="continueBtn" class="btn3d gold block hidden">▶ Spiel fortsetzen</button>
+      <button class="install-card install-btn" data-install><img src="icons/icon-192.png" alt=""><span><b>📲 Als App herunterladen</b><small>Vollbild · eigenes Icon · offline spielbar</small></span><i>›</i></button>
+      <div class="start-tip">Tippe auf ein Land auf der Karte – oder zieh mit zwei Fingern zum Zoomen.</div>
+    </aside>
+  </div>
+  <div id="pickSheet" class="pick-sheet"></div>
+</section>
+
+<!-- ===== Spiel ===== -->
+<section id="game" class="screen hidden">
+  <svg id="gameMap" class="map game-map"></svg>
+  <div class="top-ui" id="topUi">
+    <header class="hud">
+      <div class="hud-country" id="hudCountry"></div>
+      <div class="hud-right">
+        <div class="date-chip" id="hudDate"></div>
+        <button id="endTurn" class="btn3d gold end-btn"><span>▶</span><b>Weiter</b></button>
+      </div>
+    </header>
+    <div class="resbar" id="resbar"></div>
+  </div>
+  <button class="war-banner hidden" id="warBanner"></button>
+  <div class="map-ctrl">
+    <button class="glass" id="mapHome" title="Zu meinem Land">📍</button>
+    <button class="glass big" id="zoomIn" title="Hineinzoomen">+</button>
+    <button class="glass big" id="zoomOut" title="Herauszoomen">−</button>
+    <button class="glass" id="mapAll" title="Ganze Welt">🌍</button>
+  </div>
+  <div class="map-tools">
+    <div class="seg" id="mapMode">
+      <button data-mode="regime" class="on">🏛️ Staatsform</button>
+      <button data-mode="rel">🤝 Beziehungen</button>
+    </div>
+    <div class="map-legend" id="gameLegend"></div>
+  </div>
+  <div class="mini-card glass hidden" id="miniCard"></div>
+  <div class="toasts" id="toasts"></div>
+  <div class="sheet" id="sheet">
+    <div class="sheet-handle" id="sheetHandle"><i></i></div>
+    <div class="sheet-head"><h2 id="sheetTitle"></h2><button class="icon-btn" id="sheetClose">✕</button></div>
+    <div class="sheet-body" id="tabBody"></div>
+  </div>
+  <nav class="dock" id="nav">
+    <button data-tab="home"><span style="--c:#e8508f">🏠</span>Lage</button>
+    <button data-tab="budget"><span style="--c:#e0a91a">💰</span>Haushalt</button>
+    <button data-tab="world"><span style="--c:#3a8ee6">🌍</span>Welt</button>
+    <button data-tab="military"><span style="--c:#22a37e">🪖</span>Militär</button>
+    <button data-tab="gov"><span style="--c:#8a63e8">🏛️</span>Regierung</button>
+  </nav>
+</section>
+
+<!-- ===== Dialog ===== -->
+<div id="modal" class="modal hidden"><div class="modal-box" id="modalBox"></div></div>
+<div id="tooltip" class="tooltip hidden"></div>
+
+<script src="js/mapdata.js"></script>
+<script src="js/countries.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/diplo.js"></script>
+<script src="js/events.js"></script>
+<script src="js/war.js"></script>
+<script src="js/content.js"></script>
+<script src="js/map.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
